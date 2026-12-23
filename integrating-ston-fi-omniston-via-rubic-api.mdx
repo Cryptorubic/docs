@@ -46,6 +46,23 @@ Any of these chains can be the source or the destination, as long as the source 
 
 ## 3. Execution flow at a glance
 
+```mermaid
+flowchart TD
+    A["/routes/quoteBest or /routes/quoteAll"] --> B{"Source chain"}
+
+    B -->|EVM / TRON| C["Approve token for approvalAddress if required"]
+    B -->|TON| D["/routes/swap"]
+
+    C --> E["/routes/swap"]
+    E -->|transaction.typedData| F["Sign typedData (eth_signTypedData_v4)"]
+    F -->|"{ id, signature }"| G["POST /routes/omniston/registerOrder"]
+
+    D -->|transaction.tonMessages| H["tonConnectUI.sendTransaction(messages)"]
+
+    G --> I["GET /info/statusExtended?id=…"]
+    H --> I
+```
+
 ```text
               ┌────────────── /routes/quoteBest or /routes/quoteAll ──────────────┐
               ▼                                                                   ▼
