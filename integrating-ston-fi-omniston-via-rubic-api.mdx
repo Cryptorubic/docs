@@ -1,0 +1,354 @@
+---
+title: "Integrating STON.fi Omniston via Rubic API"
+description: "This guide explains how to execute cross-chain swaps via STON.fi Omniston using the Rubic API."
+---
+
+<Info>
+  Contact our team if you would like to enable STON.fi Omniston provider. 
+</Info>
+
+Omniston works differently from most bridges supported by Rubic. The execution flow depends on the source blockchain. 
+
+- On **EVM and TRON** the user **does not** send a swap transaction. The user signs an EIP-712 order, and your app sends the signature to Rubic. 
+- On **TON** the user sends a regular TON Connect transaction. The rest of the flow (quote, swap, status) uses the standard Rubic API endpoints.
+
+---
+
+## 1. How it works
+
+Omniston is an RFQ bridge built on hash time-locked contracts (HTLC):
+
+1. Resolvers compete to fill your request, and the best quote is returned.
+2. The user's funds are locked on the source chain. On EVM/TRON a signed order locks them in Omniston's escrow contract; on TON a transfer to the escrow does it.
+3. The resolver delivers the funds to the receiver on the destination chain.
+4. Rubic's backend then reveals the HTLC secret, which completes the trade. **You don't need to do anything for this step.**
+5. If the trade does not complete (no resolver fills it, or the secret is never revealed), Omniston **refunds the user automatically**.
+
+## 2. Supported blockchains
+
+Any of these chains can be the source or the destination, as long as the source and destination chains are different. Liquidity depends on Omniston resolvers. A pair or amount with no resolver returns no route.
+
+| **Rubic blockchain value** | **Chain type** |
+| --- | --- |
+| `ETH` | EVM |
+| `BSC` | EVM |
+| `ARBITRUM` | EVM |
+| `AVALANCHE` | EVM |
+| `BASE` | EVM |
+| `POLYGON` | EVM |
+| `HYPER_EVM` | EVM |
+| `MONAD` | EVM |
+| `PLASMA` | EVM |
+| `ROBINHOOD` | EVM |
+| `XLAYER` | EVM |
+| `TRON` | non-EVM |
+| `TON` | non-EVM |
+
+## 3. Execution flow at a glance
+
+```text
+              ┌────────────── /routes/quoteBest or /routes/quoteAll ──────────────┐
+              ▼                                                                   ▼
+     source chain = EVM / TRON                                         source chain = TON
+              │                                                                   │
+  approve token → approvalAddress                                                 │
+              │                                                                   │
+  /routes/swap  → transaction.typedData                       /routes/swap → transaction.tonMessages
+              │                                                                   │
+  sign typedData (eth_signTypedData_v4)                       tonConnectUI.sendTransaction(messages)
+              │                                                                   │
+  POST /routes/omniston/registerOrder { id, signature }                           │
+              └───────────────────── GET /info/statusExtended?id=… ───────────────┘
+```
+
+---
+
+## Step 1: Get a quote
+
+Use the standard quote endpoints. To get only Omniston, use `preferredProvider`.
+
+`POST /routes/quoteBest`
+
+```json
+{
+  "srcTokenBlockchain": "ARBITRUM",
+  "srcTokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+  "srcTokenAmount": "100",
+  "dstTokenBlockchain": "TON",
+  "dstTokenAddress": "0x0000000000000000000000000000000000000000",
+  "fromAddress": "0xYourUserEvmAddress",
+  "receiver": "UQ...userTonAddress",
+  "preferredProvider": "omniston_bridge",
+  "referrer": "your-referrer-code"
+}
+```
+
+Things to know about the response:
+
+- `id` identifies the trade. Pass it to `/routes/swap`, to `/routes/omniston/registerOrder` and to `/info/statusExtended`.
+- `providerType` is `omniston_bridge`.
+- `estimate.destinationTokenAmount` is the amount the user receives. Omniston fees are **already subtracted** from it.
+- `transaction.approvalAddress` is present only for ERC-20/TRC-20 source tokens. It is Omniston's source-chain escrow contract. Native source tokens and TON sources have no approval.
+
+## Required parameters
+
+| Parameter | Rule |
+| --- | --- |
+| `fromAddress` | Required for `/routes/swap`. It must be the wallet that signs the order or sends the TON transfer. |
+| `receiver` | Required when the **destination** chain is not EVM (TON, TRON), and always required when the **source** chain is TRON or TON. For EVM → EVM it defaults to `fromAddress`. |
+
+If `receiver` is missing, the API returns error `1001` (receiver required).
+
+## Step 2 – Flow A: EVM or TRON source (signed order)
+
+### 1. Approve the source token
+
+If the quote has `transaction.approvalAddress`, approve at least `srcTokenAmount` to that address **before** you call `/routes/swap`. `/routes/swap` checks the allowance and balance and returns an error if either is too low:
+
+- `3001`: approval needed (`data` contains the spender)
+- `3003`: not enough balance
+
+> `approvalAddress` is Omniston's escrow contract, not a Rubic contract. Always take it from the API response and never hardcode it.
+
+### 2. Request swap data
+
+`POST /routes/swap`: send the same body as the quote, plus `id`.
+
+```json
+{
+  "id": "<id from quote>",
+  "srcTokenBlockchain": "ARBITRUM",
+  "srcTokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+  "srcTokenAmount": "100",
+  "dstTokenBlockchain": "TON",
+  "dstTokenAddress": "0x0000000000000000000000000000000000000000",
+  "fromAddress": "0xYourUserEvmAddress",
+  "receiver": "UQ...userTonAddress",
+  "preferredProvider": "omniston_bridge",
+  "referrer": "your-referrer-code"
+}
+```
+
+The response's `transaction` has **no `to` / `data` / `value`**. It contains:
+
+```json
+{
+  "transaction": {
+    "approvalAddress": "0x…omnistonEscrow",
+    "exchangeId": "<Omniston quote id>",
+    "typedData": {
+      "domain": { "name": "…", "version": "…", "chainId": "42161", "verifyingContract": "0x…" },
+      "types": {
+        "EIP712Domain": [ … ],
+        "Order": [
+          { "name": "salt", "type": "uint256" },
+          { "name": "maker", "type": "address" },
+          { "name": "receiver", "type": "address" },
+          { "name": "makerAsset", "type": "address" },
+          { "name": "takerAsset", "type": "address" },
+          { "name": "makingAmount", "type": "uint256" },
+          { "name": "takingAmount", "type": "uint256" },
+          { "name": "makerTraits", "type": "uint256" }
+        ]
+      },
+      "primaryType": "Order",
+      "message": { "salt": "…", "maker": "0x…", "receiver": "0x…", "makerAsset": "0x…", "takerAsset": "0x…",
+                   "makingAmount": "…", "takingAmount": "…", "makerTraits": "…" }
+    }
+  }
+}
+```
+
+Use `typedData` exactly as returned and don't change any field. If you change anything, the signature check fails.
+
+### 3. Sign the typed data
+
+**EVM**: use `eth_signTypedData_v4`. The signer must be `typedData.message.maker`, which is the `fromAddress`.
+
+```ts
+// viem
+const { EIP712Domain, ...types } = swap.transaction.typedData.types;
+const signature = await walletClient.signTypedData({
+  account: fromAddress,
+  domain: swap.transaction.typedData.domain,
+  types,
+  primaryType: 'Order',
+  message: swap.transaction.typedData.message
+});
+
+// or raw EIP-1193
+const signature = await window.ethereum.request({
+  method: 'eth_signTypedData_v4',
+  params: [fromAddress, JSON.stringify(swap.transaction.typedData)]
+});
+```
+
+**TRON**: sign the same structure with the wallet's EIP-712 method (for example `tronWeb.trx._signTypedData(domain, types, message)`, without `EIP712Domain` in `types`). The resulting signature is a 65-byte hex string, the same as on EVM.
+
+### 4. Register the signed order
+
+`POST /routes/omniston/registerOrder`
+
+```json
+{
+  "id": "<id from quote / swap>",
+  "signature": "0x…65-byte signature"
+}
+```
+
+Response:
+
+```json
+{
+  "id": "<id>",
+  "exchangeId": "<Omniston quote id>"
+}
+```
+
+The swap starts after this call returns. The endpoint is idempotent: if you call it again for an order that is already registered, it returns the same response.
+
+**Do not** call `/routes/swap` again between signing and registering. Each `/routes/swap` call creates a new order, so a signature for the previous order is no longer valid.
+
+---
+
+## Step 2 – Flow B: TON source (escrow transfer)
+
+`/routes/swap` (same body as above, with `receiver` required) returns:
+
+```json
+{
+  "transaction": {
+    "exchangeId": "<Omniston quote id>",
+    "tonMessages": [
+      {
+        "address": "EQ…",
+        "amount": "…nanotons",
+        "payload": "te6cc…base64 BOC",
+        "stateInit": "te6cc…base64 (optional)"
+      }
+    ]
+  }
+}
+```
+
+Send the messages with TON Connect:
+
+```ts
+await tonConnectUI.sendTransaction({
+  validUntil: Math.floor(Date.now() / 1000) + 300,
+  messages: swap.transaction.tonMessages
+});
+```
+
+The TON flow has no approval step and no `registerOrder` call. Rubic detects the escrow transfer automatically.
+
+---
+
+## Step 3: Track the status
+
+`GET /info/statusExtended?id=<id>`
+
+Use the Rubic trade `id`. EVM/TRON orders have no source transaction hash that the user sends, so `id` alone is enough for Omniston. You can add `srcTxHash` for TON sources.
+
+```json
+{
+  "status": "SUCCESS",
+  "destinationTxHash": "…",
+  "destinationNetworkTitle": "TON",
+  "destinationNetworkChainId": null
+}
+```
+
+Status values you will see:
+
+| **Status** | **Meaning** |
+| --- | --- |
+| `PENDING` / `LONG_PENDING` | Funds are locked; the resolver is filling the destination side, or the secret is being revealed |
+| `SUCCESS` | The receiver got the funds; `destinationTxHash` is set |
+| `FAIL` | The trade did not complete |
+| `REVERTED` | Omniston refunded the user on the source chain |
+| `NOT_FOUND` | No trade found yet, for example the order was not registered or the TON transfer was not seen. Retry later |
+
+Poll every 10–30 seconds until you get a final status (`SUCCESS`, `FAIL`, `REVERTED`).
+
+---
+
+## Timing limits
+
+- **Sign and register right away.** A signed order has an expiration date set by Omniston's quote. `registerOrder` rejects expired orders with error `3012`. Rubic keeps unregistered orders for about **1 hour**, then `registerOrder` returns `3013`.
+- **TON transfers:** send the transaction right after `/routes/swap`. If Rubic does not see the escrow transfer within about **10 minutes**, it stops watching the trade. If the funds arrive later, Omniston refunds them.
+- If anything expires, run a new quote and swap. Don't reuse an old `typedData`.
+
+---
+
+## Errors
+
+Errors have the standard Rubic format `{ "code": number, "reason": string, "data"?: object }`.
+
+| Code | Endpoint | Meaning | What to do |
+| --- | --- | --- | --- |
+| `1001` | quote / swap | `receiver` is required | Pass a `receiver` for the destination chain |
+| `2001` | quote / swap | No route; no resolver quoted the pair or amount | Try another amount or pair, or another provider |
+| `3001` | swap (EVM/TRON) | The token needs approval | Approve `data.spender` / `approvalAddress`, then call `/routes/swap` again |
+| `3003` | swap | Not enough balance | Ask the user to top up |
+| `3012` | registerOrder | The order has expired | Call `/routes/swap` again and sign the new `typedData` |
+| `3013` | registerOrder | Order not found: wrong `id`, the order is older than about 1 hour, or the source chain is TON | Call `/routes/swap` again (EVM/TRON only) |
+| `3014` | registerOrder | Invalid signature, or the signer is not `message.maker` | Sign the unmodified `typedData` with the `fromAddress` wallet |
+
+---
+
+## End-to-end example (EVM → TON, TypeScript)
+
+```ts
+const API = 'https://api-v2.rubic.exchange/api';
+
+const params = {
+  srcTokenBlockchain: 'ARBITRUM',
+  srcTokenAddress: USDC_ARB,
+  srcTokenAmount: '100',
+  dstTokenBlockchain: 'TON',
+  dstTokenAddress: '0x0000000000000000000000000000000000000000',
+  fromAddress,
+  receiver: tonAddress,
+  preferredProvider: 'omniston_bridge',
+  referrer: 'your-referrer-code'
+};
+
+const post = (path: string, body: object) =>
+  fetch(`${API}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  }).then(r => r.json());
+
+// 1. Quote
+const quote = await post('/routes/quoteBest', params);
+
+// 2. Approve if needed
+if (quote.transaction?.approvalAddress) {
+  await ensureAllowance(USDC_ARB, quote.transaction.approvalAddress, swapAmountWei);
+}
+
+// 3. Swap data → typed data
+const swap = await post('/routes/swap', { ...params, id: quote.id });
+const { EIP712Domain, ...types } = swap.transaction.typedData.types;
+
+// 4. Sign
+const signature = await walletClient.signTypedData({
+  account: fromAddress,
+  domain: swap.transaction.typedData.domain,
+  types,
+  primaryType: 'Order',
+  message: swap.transaction.typedData.message
+});
+
+// 5. Register
+await post('/routes/omniston/registerOrder', { id: quote.id, signature });
+
+// 6. Track
+let status;
+do {
+  await new Promise(r => setTimeout(r, 15_000));
+  status = await fetch(`${API}/info/statusExtended?id=${quote.id}`).then(r => r.json());
+} while (!['SUCCESS', 'FAIL', 'REVERTED'].includes(status.status));
+```

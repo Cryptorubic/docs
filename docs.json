@@ -147,7 +147,8 @@
             "group": "Guides",
             "pages": [
               "api-docs/guides/dangerous-routes",
-              "api-docs/guides/handling-amount-change"
+              "api-docs/guides/handling-amount-change",
+              "integrating-ston-fi-omniston-via-rubic-api"
             ]
           },
           {
