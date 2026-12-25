@@ -48,7 +48,13 @@ Call the providers endpoint with `includeTestnets=false` to check network covera
 
 For **Houdini** and **RocketX** use [Get transaction status](https://docs.rubic.finance/api-reference/info/get-transaction-status) (`GET /api/info/statusExtended`) to check the status of a transaction. Pass the ID from the `/swap` response as id. This works for transfers, same-chain and cross-chain swaps. The `srcTxHash` parameter is optional.
 
-For Clearswap use `GET https://api.rubic.exchange/api/v3/internal/statuses/clearswap/status?rubic_id={id}`.
+For **Clearswap** use `GET https://api.rubic.exchange/api/v3/internal/statuses/clearswap/status?rubic_id={id}`.
+
+#### Pending substatuses
+
+For Clearswap, Houdini Swap, and RocketX, the `subStatus` field indicates the current stage while the main `status` is `PENDING`. The stages occur in the following order:
+
+`AWAITING_DEPOSIT` → `CONFIRMING` → `EXCHANGING` → `HIDING` → `SENDING`
 
 ## Fee sharing
 
