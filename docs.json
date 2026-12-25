@@ -148,10 +148,10 @@
           {
             "group": "Guides",
             "pages": [
+              "enable-private-swaps",
               "api-docs/guides/dangerous-routes",
               "api-docs/guides/handling-amount-change",
-              "integrating-ston-fi-omniston-via-rubic-api",
-              "enable-private-swaps"
+              "integrating-ston-fi-omniston-via-rubic-api"
             ]
           },
           {
