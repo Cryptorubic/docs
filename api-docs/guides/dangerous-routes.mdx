@@ -1,6 +1,10 @@
 ---
 title: "Prevent dangerous routes"
 description: "How to prevent swaps via routes with high slippage or price impact"
+icon:
+  name: "shield-exclamation"
+  style: "regular"
+  library: "fontawesome"
 ---
 
 In `/quote` and `/quoteBest` you can pass a parameter `showDangerousRoutes: false` to filter routes with priceImpact more than -5% and less than +20% and slippage more than 20%(slippage: 0.2). Price impact is estimated as:
