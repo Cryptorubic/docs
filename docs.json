@@ -102,7 +102,8 @@
                 "pages": [
                   "POST /api/routes/quoteAll",
                   "POST /api/routes/quoteBest",
-                  "POST /api/routes/quoteDepositTrades"
+                  "POST /api/routes/quoteDepositTrades",
+                  "POST /api/routes/quotePrivate"
                 ]
               },
               {
@@ -111,7 +112,8 @@
                 "pages": [
                   "POST /api/routes/swap",
                   "POST /api/routes/swapBest",
-                  "POST /api/routes/swapDepositTrade"
+                  "POST /api/routes/swapDepositTrade",
+                  "POST /api/routes/swapPrivateTrade"
                 ]
               }
             ]
