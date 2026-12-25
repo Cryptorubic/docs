@@ -128,7 +128,6 @@
                 "expanded": true,
                 "pages": [
                   "GET /api/info/statusExtended",
-                  "GET /api-reference/info/get-clearswap-status",
                   "api-docs/general/status/explain"
                 ]
               },
