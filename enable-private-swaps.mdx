@@ -1,0 +1,29 @@
+---
+title: "Private swaps"
+description: "Get private routes through the Rubic API and filter providers."
+icon:
+  name: "shield-check"
+  style: "regular"
+  library: "fontawesome"
+---
+
+Rubic API can return private routes for same-chain swaps, cross-chain swaps, and same-token transfers.
+
+## Use the dedicated private endpoints
+
+Use [Get all available private quotes](/api-reference/router/get-all-available-private-quotes) (`quotePrivate`) to retrieve private routes. Pass the selected route's `id` to [Get swap data for private routing](/api-reference/router/get-swap-data-for-private-routing) (`swapPrivateTrade`) to get deposit instructions. Use **Try it** on either endpoint page to test the request.
+
+## Enable private routes in the standard flow
+
+Set `"providerTags": []` in your [`quoteAll`](/api-reference/router/get-all-available-quotes) request body to include eligible private routes alongside regular routes. Use [`swap`](/api-reference/router/get-swap-data) to get swap data for the selected route. The `private` flag is `true` for private routes and `false` for regular routes. Find it in `routes[]` in the quote response and at the top level of the swap response.
+
+## Filter providers
+
+Pass the desired filter in the `providerTags` array in your `quoteAll` request.
+
+| **Provider Tags** | **Routes returned** |
+| --- | --- |
+| `["onlyDeposits"]` | Deposit-based routes only. This can include private deposit routes. |
+| `["notDeposits"]` | Decentralized routes only. The user signs a swap transaction. |
+| `["onlyPrivate"]` | Private routes only. |
+| `["notPrivate"]` | Regular deposit-based and decentralized routes. |
