@@ -9,11 +9,11 @@ icon:
 
 Rubic API can return private routes for same-chain swaps, cross-chain swaps, and same-token transfers.
 
-## Use the dedicated private endpoints
+## Option 1: Use the dedicated private endpoints
 
 Use [Get all available private quotes](/api-reference/router/get-all-available-private-quotes) (`quotePrivate`) to retrieve private routes. Pass the selected route's `id` to [Get swap data for private routing](/api-reference/router/get-swap-data-for-private-routing) (`swapPrivateTrade`) to get deposit instructions. Use **Try it** on either endpoint page to test the request.
 
-## Enable private routes in the standard flow
+## Option 2: Enable private routes in the standard flow
 
 Set `"providerTags": []` in your [`quoteAll`](/api-reference/router/get-all-available-quotes) request body to include eligible private routes alongside regular routes. Use [`swap`](/api-reference/router/get-swap-data) to get swap data for the selected route. The `private` flag is `true` for private routes and `false` for regular routes. Find it in `routes[]` in the quote response and at the top level of the swap response.
 
@@ -27,3 +27,27 @@ Pass the desired filter in the `providerTags` array in your `quoteAll` request.
 | `["notDeposits"]` | Decentralized routes only. The user signs a swap transaction. |
 | `["onlyPrivate"]` | Private routes only. |
 | `["notPrivate"]` | Regular deposit-based and decentralized routes. |
+
+## Choose a private provider
+
+Use `quotePrivate` to list available private routes. You can also pass `"providerTags": ["onlyPrivate"]` to `quoteAll` to list private routes or to `quoteBest` to get the best available private route. Use `providerType` to identify the provider returned for a route.
+
+The [providers endpoint](/api-reference/info/get-available-providers) lists separate IDs for cross-chain and same-chain routing.
+
+| **Provider** | **Cross-chain ID** | **Same-chain ID** |
+| --- | --- | --- |
+| Clearswap | `clearswap_bridge` | `CLEARSWAP` |
+| Houdini Swap | `houdini_bridge` | `HOUDINI` |
+| RocketX | `rocketx_bridge` | `ROCKETX` |
+
+Same-token transfers use the same-chain route type. Clearswap uses `CLEARSWAP` for transfers, and RocketX can return `ROCKETX`. Request a quote with identical source and destination blockchains and token addresses to see which providers return a transfer route.
+
+Call the providers endpoint with `includeTestnets=false` to check network coverage. Use a quote to check availability for a particular token pair and amount. Private requests follow the standard [Rubic API rate limits](/api-docs/about/referrer).
+
+## Track a transaction
+
+Use [Get transaction status](https://docs.rubic.finance/api-reference/info/get-transaction-status) (`GET /api/info/statusExtended`) to check the status of a transaction.
+
+## Fee sharing
+
+To set up fee sharing for private swaps, contact the [Rubic Business Development team](https://t.me/RubicPartnership).
